@@ -614,3 +614,54 @@ def restore_operator(operator_id):
             "restoration_reason": reason
         }
     }), 200
+
+# =====================================================
+# GET OPERATOR REVIEW HISTORY
+# =====================================================
+
+@admin_bp.get("/operators/<int:operator_id>/reviews")
+@admin_required
+def get_operator_reviews(operator_id):
+
+    operator = db.session.get(Operator, operator_id)
+
+    if not operator:
+        return jsonify({
+            "status": "error",
+            "message": "Operator not found."
+        }), 404
+
+    reviews = (
+        OperatorReview.query
+        .filter_by(operator_id=operator.id)
+        .order_by(OperatorReview.reviewed_at.desc())
+        .all()
+    )
+
+    review_data = []
+
+    for review in reviews:
+        review_data.append({
+            "id": review.id,
+            "previous_status": review.previous_status,
+            "new_status": review.new_status,
+            "reason": review.reason,
+            "admin": {
+                "id": review.admin.id,
+                "username": review.admin.username
+            } if review.admin else None,
+            "reviewed_at": (
+                review.reviewed_at.isoformat()
+                if review.reviewed_at else None
+            )
+        })
+
+    return jsonify({
+        "status": "success",
+        "operator": {
+            "id": operator.id,
+            "business_name": operator.business_name
+        },
+        "total_reviews": len(review_data),
+        "reviews": review_data
+    }), 200
