@@ -1,0 +1,329 @@
+
+from flask import Blueprint, jsonify, request
+from sqlalchemy import or_
+from flask_jwt_extended import get_jwt_identity
+
+from extensions import db
+from app.models import (Operator,OperatorReview,ActivityLog)
+from app.utils.decorators import admin_required
+
+
+admin_bp = Blueprint(
+    "admin",
+    __name__,
+    url_prefix="/api/admin"
+)
+
+
+# =====================================================
+# ADMIN DASHBOARD
+# =====================================================
+
+@admin_bp.get("/dashboard")
+@admin_required
+def dashboard():
+
+    total_operators = Operator.query.count()
+
+    approved_operators = Operator.query.filter_by(
+        directory_status="approved"
+    ).count()
+
+    pending_operators = Operator.query.filter_by(
+        directory_status="pending"
+    ).count()
+
+    rejected_operators = Operator.query.filter_by(
+        directory_status="rejected"
+    ).count()
+
+    suspended_operators = Operator.query.filter_by(
+        directory_status="suspended"
+    ).count()
+
+    recent_operators = (
+        Operator.query
+        .order_by(Operator.created_at.desc())
+        .limit(5)
+        .all()
+    )
+
+    recent_data = []
+
+    for operator in recent_operators:
+        recent_data.append({
+            "id": operator.id,
+            "operator_name": operator.operator_name,
+            "business_name": operator.business_name,
+            "directory_status": operator.directory_status,
+            "source_status": operator.source_status,
+            "created_at": (
+                operator.created_at.isoformat()
+                if operator.created_at else None
+            )
+        })
+
+    return jsonify({
+        "status": "success",
+        "dashboard": {
+            "total_operators": total_operators,
+            "approved_operators": approved_operators,
+            "pending_operators": pending_operators,
+            "rejected_operators": rejected_operators,
+            "suspended_operators": suspended_operators
+        },
+        "recent_operators": recent_data
+    }), 200
+
+
+# =====================================================
+# GET ALL OPERATORS
+# SEARCH + FILTER + PAGINATION
+# =====================================================
+
+@admin_bp.get("/operators")
+@admin_required
+def get_operators():
+
+    # Get query parameters
+    search = request.args.get("search", "").strip()
+    status = request.args.get("status", "").strip().lower()
+
+    # Validate pagination
+    try:
+        page = int(request.args.get("page", 1))
+        per_page = int(request.args.get("per_page", 10))
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Page and per_page must be integers."
+        }), 400
+
+    if page < 1:
+        return jsonify({
+            "status": "error",
+            "message": "Page must be at least 1."
+        }), 400
+
+    if per_page < 1 or per_page > 100:
+        return jsonify({
+            "status": "error",
+            "message": "per_page must be between 1 and 100."
+        }), 400
+
+    # Validate directory status
+    allowed_statuses = {
+        "pending",
+        "approved",
+        "rejected",
+        "suspended"
+    }
+
+    if status and status not in allowed_statuses:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid directory status.",
+            "allowed_statuses": sorted(allowed_statuses)
+        }), 400
+
+    # Base query
+    query = Operator.query
+
+    # Search operator and business names
+    if search:
+        search_term = f"%{search}%"
+
+        query = query.filter(
+            or_(
+                Operator.operator_name.ilike(search_term),
+                Operator.business_name.ilike(search_term)
+            )
+        )
+
+    # Filter by directory status
+    if status:
+        query = query.filter_by(
+            directory_status=status
+        )
+
+    # Total matching records
+    total = query.count()
+
+    # Calculate total pages
+    total_pages = (total + per_page - 1) // per_page
+
+    # Fetch paginated results
+    operators = (
+        query
+        .order_by(Operator.created_at.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+
+    operator_data = []
+
+    for operator in operators:
+        operator_data.append({
+            "id": operator.id,
+            "source_operator_id": operator.source_operator_id,
+            "operator_name": operator.operator_name,
+            "business_name": operator.business_name,
+            "business_location": operator.business_location,
+            "profile_image_url": operator.profile_image_url,
+            "directory_status": operator.directory_status,
+            "source_status": operator.source_status,
+            "created_at": (
+                operator.created_at.isoformat()
+                if operator.created_at else None
+            )
+        })
+
+    return jsonify({
+        "status": "success",
+        "pagination": {
+            "total": total,
+            "page": page,
+            "per_page": per_page,
+            "total_pages": total_pages
+        },
+        "operators": operator_data
+    }), 200
+
+# =====================================================
+# GET OPERATOR DETAILS
+# =====================================================
+
+@admin_bp.get("/operators/<int:operator_id>")
+@admin_required
+def get_operator_details(operator_id):
+
+    operator = db.session.get(Operator, operator_id)
+
+    if not operator:
+        return jsonify({
+            "status": "error",
+            "message": "Operator not found."
+        }), 404
+
+    return jsonify({
+        "status": "success",
+        "operator": {
+            "id": operator.id,
+            "source_operator_id": operator.source_operator_id,
+
+            # Public profile
+            "operator_name": operator.operator_name,
+            "business_name": operator.business_name,
+            "business_location": operator.business_location,
+            "public_description": operator.public_description,
+            "profile_image_url": operator.profile_image_url,
+
+            # Contact information
+            "phone": operator.phone,
+            "email": operator.email,
+            "contact_visible": operator.contact_visible,
+
+            # Account statuses
+            "source_status": operator.source_status,
+            "directory_status": operator.directory_status,
+
+            # Timestamps
+            "last_synced_at": (
+                operator.last_synced_at.isoformat()
+                if operator.last_synced_at else None
+            ),
+            "created_at": (
+                operator.created_at.isoformat()
+                if operator.created_at else None
+            ),
+            "updated_at": (
+                operator.updated_at.isoformat()
+                if operator.updated_at else None
+            )
+        }
+    }), 200
+
+
+# =====================================================
+# APPROVE OPERATOR
+# =====================================================
+
+@admin_bp.post("/operators/<int:operator_id>/approve")
+@admin_required
+def approve_operator(operator_id):
+
+    operator = db.session.get(Operator, operator_id)
+
+    if not operator:
+        return jsonify({
+            "status": "error",
+            "message": "Operator not found."
+        }), 404
+
+    if operator.directory_status != "pending":
+        return jsonify({
+            "status": "error",
+            "message": "Only pending operators can be approved.",
+            "current_status": operator.directory_status
+        }), 409
+
+    data = request.get_json(silent=True) or {}
+    reason = data.get("reason", "")
+
+    if not isinstance(reason, str):
+        return jsonify({
+            "status": "error",
+            "message": "Reason must be a string."
+        }), 400
+
+    admin_id = int(get_jwt_identity())
+    previous_status = operator.directory_status
+
+    try:
+        # Update directory approval status only
+        operator.directory_status = "approved"
+
+        # Save review history
+        review = OperatorReview(
+            operator_id=operator.id,
+            admin_id=admin_id,
+            previous_status=previous_status,
+            new_status="approved",
+            reason=reason.strip() or None
+        )
+
+        # Save admin activity
+        activity = ActivityLog(
+            admin_id=admin_id,
+            action="approve_operator",
+            entity_type="operator",
+            entity_id=str(operator.id),
+            description=(
+                f"Approved operator: {operator.business_name}"
+            ),
+            ip_address=request.remote_addr
+        )
+
+        db.session.add(review)
+        db.session.add(activity)
+        db.session.commit()
+
+    except Exception:
+        db.session.rollback()
+        return jsonify({
+            "status": "error",
+            "message": "Unable to approve operator."
+        }), 500
+
+    return jsonify({
+        "status": "success",
+        "message": "Operator approved successfully.",
+        "operator": {
+            "id": operator.id,
+            "business_name": operator.business_name,
+            "previous_status": previous_status,
+            "directory_status": operator.directory_status,
+            "source_status": operator.source_status
+        }
+    }), 200
