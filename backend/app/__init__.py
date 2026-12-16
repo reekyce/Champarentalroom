@@ -19,6 +19,7 @@ from app.models import (
 
 from app.routes.auth import auth_bp
 from app.routes.admin import admin_bp
+from app.routes.public import public_bp
 
 
 def create_app():
@@ -55,6 +56,7 @@ def create_app():
     # Register API routes
     app.register_blueprint(auth_bp)
     app.register_blueprint(admin_bp)
+    app.register_blueprint(public_bp)
 
     CORS(
         app,
