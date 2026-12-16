@@ -519,3 +519,98 @@ def suspend_operator(operator_id):
             "suspension_reason": reason
         }
     }), 200
+
+
+# =====================================================
+# RESTORE SUSPENDED OPERATOR
+# =====================================================
+
+@admin_bp.post("/operators/<int:operator_id>/restore")
+@admin_required
+def restore_operator(operator_id):
+
+    operator = db.session.get(Operator, operator_id)
+
+    if not operator:
+        return jsonify({
+            "status": "error",
+            "message": "Operator not found."
+        }), 404
+
+    if operator.directory_status != "suspended":
+        return jsonify({
+            "status": "error",
+            "message": "Only suspended operators can be restored.",
+            "current_status": operator.directory_status
+        }), 409
+
+    data = request.get_json(silent=True) or {}
+    reason = data.get("reason", "")
+
+    if not isinstance(reason, str):
+        return jsonify({
+            "status": "error",
+            "message": "Reason must be a string."
+        }), 400
+
+    reason = reason.strip()
+
+    if not reason:
+        return jsonify({
+            "status": "error",
+            "message": "A restoration reason is required."
+        }), 400
+
+    admin_id = int(get_jwt_identity())
+    previous_status = operator.directory_status
+
+    try:
+        # Return operator to pending review
+        operator.directory_status = "pending"
+
+        # Save review history
+        review = OperatorReview(
+            operator_id=operator.id,
+            admin_id=admin_id,
+            previous_status=previous_status,
+            new_status="pending",
+            reason=reason
+        )
+
+        # Save admin activity
+        activity = ActivityLog(
+            admin_id=admin_id,
+            action="restore_operator",
+            entity_type="operator",
+            entity_id=str(operator.id),
+            description=(
+                f"Restored operator to pending: "
+                f"{operator.business_name}. Reason: {reason}"
+            ),
+            ip_address=request.remote_addr
+        )
+
+        db.session.add(review)
+        db.session.add(activity)
+        db.session.commit()
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "status": "error",
+            "message": "Unable to restore operator."
+        }), 500
+
+    return jsonify({
+        "status": "success",
+        "message": "Operator restored to pending review successfully.",
+        "operator": {
+            "id": operator.id,
+            "business_name": operator.business_name,
+            "previous_status": previous_status,
+            "directory_status": operator.directory_status,
+            "source_status": operator.source_status,
+            "restoration_reason": reason
+        }
+    }), 200
