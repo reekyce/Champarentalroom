@@ -4,7 +4,7 @@ from sqlalchemy import or_
 from flask_jwt_extended import get_jwt_identity
 
 from extensions import db
-from app.models import (Operator,OperatorReview,ActivityLog)
+from app.models import (Operator,OperatorReview,ActivityLog, SyncLog)
 from app.utils.decorators import admin_required
 
 
@@ -664,4 +664,209 @@ def get_operator_reviews(operator_id):
         },
         "total_reviews": len(review_data),
         "reviews": review_data
+    }), 200
+
+
+# =====================================================
+# GET ADMIN ACTIVITY LOGS
+# SEARCH + ACTION FILTER + PAGINATIONs
+# =====================================================
+
+@admin_bp.get("/activity-logs")
+@admin_required
+def get_activity_logs():
+
+    search = request.args.get("search", "").strip()
+    action = request.args.get("action", "").strip().lower()
+
+    # Validate pagination
+    try:
+        page = int(request.args.get("page", 1))
+        per_page = int(request.args.get("per_page", 10))
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Page and per_page must be integers."
+        }), 400
+
+    if page < 1:
+        return jsonify({
+            "status": "error",
+            "message": "Page must be at least 1."
+        }), 400
+
+    if per_page < 1 or per_page > 100:
+        return jsonify({
+            "status": "error",
+            "message": "per_page must be between 1 and 100."
+        }), 400
+
+    # Base query
+    query = ActivityLog.query
+
+    # Filter by action
+    if action:
+        query = query.filter(
+            db.func.lower(ActivityLog.action) == action
+        )
+
+    # Search activity information
+    if search:
+        search_term = f"%{search}%"
+
+        query = query.filter(
+            or_(
+                ActivityLog.action.ilike(search_term),
+                ActivityLog.entity_type.ilike(search_term),
+                ActivityLog.entity_id.ilike(search_term),
+                ActivityLog.description.ilike(search_term),
+                ActivityLog.ip_address.ilike(search_term)
+            )
+        )
+
+    # Count matching records
+    total = query.count()
+
+    total_pages = (total + per_page - 1) // per_page
+
+    # Fetch activity logs
+    logs = (
+        query
+        .order_by(ActivityLog.created_at.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+
+    log_data = []
+
+    for log in logs:
+        log_data.append({
+            "id": log.id,
+            "admin": {
+                "id": log.admin.id,
+                "username": log.admin.username
+            } if log.admin else None,
+            "action": log.action,
+            "entity_type": log.entity_type,
+            "entity_id": log.entity_id,
+            "description": log.description,
+            "ip_address": log.ip_address,
+            "created_at": (
+                log.created_at.isoformat()
+                if log.created_at else None
+            )
+        })
+
+    return jsonify({
+        "status": "success",
+        "pagination": {
+            "total": total,
+            "page": page,
+            "per_page": per_page,
+            "total_pages": total_pages
+        },
+        "activity_logs": log_data
+    }), 200
+
+
+# =====================================================
+# GET ADMIN SYNC LOGS
+# SEARCH + STATUS FILTER + PAGINATION
+# =====================================================
+
+@admin_bp.get("/sync-logs")
+@admin_required
+def get_sync_logs():
+
+    search = request.args.get("search", "").strip()
+    status = request.args.get("status", "").strip().lower()
+
+    # Validate pagination
+    try:
+        page = int(request.args.get("page", 1))
+        per_page = int(request.args.get("per_page", 10))
+    except ValueError:
+        return jsonify({
+            "status": "error",
+            "message": "Page and per_page must be integers."
+        }), 400
+
+    if page < 1:
+        return jsonify({
+            "status": "error",
+            "message": "Page must be at least 1."
+        }), 400
+
+    if per_page < 1 or per_page > 100:
+        return jsonify({
+            "status": "error",
+            "message": "per_page must be between 1 and 100."
+        }), 400
+
+    # Validate status
+    allowed_statuses = ["success", "failed", "processing"]
+
+    if status and status not in allowed_statuses:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid status filter."
+        }), 400
+
+    # Base query
+    query = SyncLog.query
+
+    # Filter by status
+    if status:
+        query = query.filter(
+            db.func.lower(SyncLog.status) == status
+        )
+
+    # Search synchronization information
+    if search:
+        search_term = f"%{search}%"
+
+        query = query.filter(
+            or_(
+                SyncLog.source_operator_id.ilike(search_term),
+                SyncLog.event_type.ilike(search_term),
+                SyncLog.message.ilike(search_term)
+            )
+        )
+
+    total = query.count()
+    total_pages = (total + per_page - 1) // per_page
+
+    logs = (
+        query
+        .order_by(SyncLog.created_at.desc())
+        .offset((page - 1) * per_page)
+        .limit(per_page)
+        .all()
+    )
+
+    log_data = []
+
+    for log in logs:
+        log_data.append({
+            "id": log.id,
+            "source_operator_id": log.source_operator_id,
+            "event_type": log.event_type,
+            "status": log.status,
+            "message": log.message,
+            "created_at": (
+                log.created_at.isoformat()
+                if log.created_at else None
+            )
+        })
+
+    return jsonify({
+        "status": "success",
+        "pagination": {
+            "total": total,
+            "page": page,
+            "per_page": per_page,
+            "total_pages": total_pages
+        },
+        "sync_logs": log_data
     }), 200
