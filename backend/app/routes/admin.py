@@ -76,11 +76,6 @@ def dashboard():
     }), 200
 
 
-# =====================================================
-# CHAMPAROOM SERVER-TO-SERVER INTEGRATION API
-# =====================================================
-
-# GET OPERATORS FOR CHAMPAROOM APPROVAL PAGE
 
 @admin_bp.get("/integration/operators")
 @integration_required
@@ -89,10 +84,11 @@ def integration_get_operators():
     search = request.args.get("search", "").strip()
     status = request.args.get("status", "pending").strip().lower()
 
+    # Validate pagination
     try:
         page = int(request.args.get("page", 1))
         per_page = int(request.args.get("per_page", 100))
-    except ValueError:
+    except (ValueError, TypeError):
         return jsonify({
             "status": "error",
             "message": "Invalid pagination parameters."
@@ -104,23 +100,40 @@ def integration_get_operators():
             "message": "Invalid pagination parameters."
         }), 400
 
+    # Validate directory status
     allowed_statuses = {
-        "pending", "approved", "rejected", "suspended"
+        "pending",
+        "approved",
+        "rejected",
+        "suspended"
     }
 
-    if status and status not in allowed_statuses:
+    if status not in allowed_statuses:
         return jsonify({
             "status": "error",
             "message": "Invalid directory status."
         }), 400
 
+    # Base query
     query = Operator.query
 
-    if status:
-        query = query.filter_by(directory_status=status)
+    # Pending applications must have explicit publication consent
+    # and an active source account.
+    if status == "pending":
+        query = query.filter(
+            Operator.directory_status == "pending",
+            Operator.directory_enabled.is_(True),
+            Operator.source_status == "active"
+        )
+    else:
+        query = query.filter(
+            Operator.directory_status == status
+        )
 
+    # Search operators and businesses
     if search:
         search_term = f"%{search}%"
+
         query = query.filter(
             or_(
                 Operator.operator_name.ilike(search_term),
@@ -128,9 +141,12 @@ def integration_get_operators():
             )
         )
 
+    # Count matching operators
     total = query.count()
+
     total_pages = (total + per_page - 1) // per_page
 
+    # Fetch paginated operators
     operators = (
         query
         .order_by(Operator.created_at.desc())
@@ -149,13 +165,21 @@ def integration_get_operators():
             "business_name": operator.business_name,
             "business_location": operator.business_location,
             "profile_image_url": operator.profile_image_url,
+
+            # Publication permission
             "directory_enabled": operator.directory_enabled,
+
+            # Privacy settings
             "phone_visible": operator.phone_visible,
             "email_visible": operator.email_visible,
             "show_available_rooms": operator.show_available_rooms,
             "show_occupied_rooms": operator.show_occupied_rooms,
+
+            # Account statuses
             "directory_status": operator.directory_status,
             "source_status": operator.source_status,
+
+            # Timestamp
             "created_at": (
                 operator.created_at.isoformat()
                 if operator.created_at else None
