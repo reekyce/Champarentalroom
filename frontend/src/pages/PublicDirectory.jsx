@@ -122,7 +122,7 @@ function PublicDirectory() {
                         className="brand-icon"
                     />
 
-                    <span>Champaroom</span>
+                    <span>Champarentalroom</span>
                 </a>
 
                 <a
