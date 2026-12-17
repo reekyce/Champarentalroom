@@ -66,7 +66,7 @@ def create_app():
         resources={
             r"/api/*": {
                 "origins": [
-                    "https://champarentalroom.onrender.com",
+                    "https://champarentalroom-vv5o.onrender.com",
                     "http://localhost:5173",
                     "http://127.0.0.1:5173",
                 ]
