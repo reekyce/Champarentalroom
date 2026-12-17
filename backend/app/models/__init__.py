@@ -6,3 +6,4 @@ from .webhook_event import WebhookEvent
 from .activity_log import ActivityLog
 from .revoked_token import RevokedToken
 from .room import Room
+from app.models.integration_nonce import IntegrationNonce

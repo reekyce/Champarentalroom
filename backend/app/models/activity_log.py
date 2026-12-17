@@ -7,7 +7,10 @@ from extensions import db
 class ActivityLog(db.Model):
     __tablename__ = "activity_logs"
 
-    id = db.Column(db.Integer, primary_key=True)
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
 
     admin_id = db.Column(
         db.Integer,
@@ -21,17 +24,27 @@ class ActivityLog(db.Model):
         nullable=False
     )
 
-    entity_type = db.Column(db.String(50))
-    entity_id = db.Column(db.String(100))
+    entity_type = db.Column(
+        db.String(50)
+    )
 
-    description = db.Column(db.Text)
+    entity_id = db.Column(
+        db.String(100)
+    )
 
-    ip_address = db.Column(db.String(45))
+    description = db.Column(
+        db.Text
+    )
+
+    ip_address = db.Column(
+        db.String(45)
+    )
 
     created_at = db.Column(
         db.DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
-        nullable=False
+        nullable=False,
+        index=True
     )
 
     admin = db.relationship("Admin")

@@ -45,7 +45,7 @@ def get_public_operators():
             "message": "per_page must be between 1 and 100."
         }), 400
 
-    # Base query: approved and active businesses only
+    # Only approved, active, and consenting businesses
     query = Operator.query.filter_by(
         directory_enabled=True,
         directory_status="approved",
@@ -64,10 +64,8 @@ def get_public_operators():
             )
         )
 
-    # Count matching businesses
     total = query.count()
 
-    # Apply pagination
     operators = (
         query
         .order_by(Operator.id.desc())
@@ -90,7 +88,7 @@ def get_public_operators():
             "public_description": operator.public_description,
             "profile_image_url": operator.profile_image_url,
 
-            # Contact information respects privacy settings
+            # Contact information respects operator consent
             "phone": (
                 operator.phone
                 if operator.phone_visible else None
@@ -100,8 +98,7 @@ def get_public_operators():
                 if operator.email_visible else None
             ),
 
-            # Public directory settings
-            "directory_status": operator.directory_status,
+            # Room visibility settings
             "show_available_rooms": operator.show_available_rooms,
             "show_occupied_rooms": operator.show_occupied_rooms
         })
@@ -122,13 +119,13 @@ def get_public_operators():
 
 # =====================================================
 # GET PUBLIC ROOMS FOR ONE BUSINESS
-# STATUS VISIBILITY FILTER
+# INDEPENDENT STATUS VISIBILITY
 # =====================================================
 
 @public_bp.get("/operators/<string:source_operator_id>/rooms")
 def get_public_operator_rooms(source_operator_id):
 
-    # Find approved and active business
+    # Find approved, active, and consenting business
     operator = Operator.query.filter_by(
         source_operator_id=source_operator_id,
         directory_enabled=True,
@@ -142,12 +139,7 @@ def get_public_operator_rooms(source_operator_id):
             "message": "Business not found or not publicly available."
         }), 404
 
-    # Find rooms belonging to this source operator
-    query = Room.query.filter_by(
-        source_operator_id=source_operator_id
-    )
-
-    # Apply room visibility settings
+    # Determine which room statuses are publicly visible
     allowed_statuses = []
 
     if operator.show_available_rooms:
@@ -156,13 +148,16 @@ def get_public_operator_rooms(source_operator_id):
     if operator.show_occupied_rooms:
         allowed_statuses.append("Occupied")
 
-    # Maintenance and other statuses are never public
+    # Never expose other room statuses
     if not allowed_statuses:
         rooms = []
     else:
         rooms = (
-            query
-            .filter(Room.status.in_(allowed_statuses))
+            Room.query
+            .filter(
+                Room.source_operator_id == source_operator_id,
+                Room.status.in_(allowed_statuses)
+            )
             .order_by(
                 Room.floor.asc(),
                 Room.room_number.asc()
@@ -190,4 +185,52 @@ def get_public_operator_rooms(source_operator_id):
         "source_operator_id": source_operator_id,
         "total": len(room_data),
         "rooms": room_data
+    }), 200
+
+
+# =====================================================
+# GET ONE PUBLIC BUSINESS
+# =====================================================
+
+@public_bp.get("/operators/<string:source_operator_id>")
+def get_public_operator_details(source_operator_id):
+
+    operator = Operator.query.filter_by(
+        source_operator_id=source_operator_id,
+        directory_enabled=True,
+        directory_status="approved",
+        source_status="active"
+    ).first()
+
+    if not operator:
+        return jsonify({
+            "status": "error",
+            "message": "Business not found or not publicly available."
+        }), 404
+
+    return jsonify({
+        "status": "success",
+        "operator": {
+            "id": operator.id,
+            "source_operator_id": operator.source_operator_id,
+
+            "business_name": operator.business_name,
+            "operator_name": operator.operator_name,
+            "business_location": operator.business_location,
+            "public_description": operator.public_description,
+            "profile_image_url": operator.profile_image_url,
+
+            # Contact information respects operator consent
+            "phone": (
+                operator.phone
+                if operator.phone_visible else None
+            ),
+            "email": (
+                operator.email
+                if operator.email_visible else None
+            ),
+
+            "show_available_rooms": operator.show_available_rooms,
+            "show_occupied_rooms": operator.show_occupied_rooms
+        }
     }), 200
