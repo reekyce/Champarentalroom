@@ -65,7 +65,10 @@ def create_app():
         app,
         resources={
             r"/api/*": {
-                "origins": [app.config["FRONTEND_URL"]]
+                "origins": [
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                ]
             }
         }
     )
