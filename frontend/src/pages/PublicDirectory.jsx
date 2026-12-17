@@ -112,7 +112,7 @@ function PublicDirectory() {
             <header className="directory-navbar">
 
                 <a
-                    href="/"
+                    href="https://champaroom.onrender.com/"
                     className="brand"
                     aria-label="Champaroom Home"
                 >
