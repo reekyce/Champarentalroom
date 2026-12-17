@@ -23,6 +23,7 @@ from app.routes.public import public_bp
 from app.routes.webhook import webhook_bp
 
 
+
 def create_app():
     app = Flask(__name__)
     app.config.from_object(Config)

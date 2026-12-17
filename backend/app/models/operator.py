@@ -28,7 +28,32 @@ class Operator(db.Model):
     # Contact information and privacy
     phone = db.Column(db.String(30))
     email = db.Column(db.String(150))
-    contact_visible = db.Column(
+    directory_enabled = db.Column(
+        db.Boolean,
+        default=False,
+        nullable=False,
+        index=True
+    )
+
+    phone_visible = db.Column(
+        db.Boolean,
+        default=False,
+        nullable=False
+    )
+
+    email_visible = db.Column(
+        db.Boolean,
+        default=False,
+        nullable=False
+    )
+    
+    show_available_rooms = db.Column(
+        db.Boolean,
+        default=True,
+        nullable=False
+    )
+
+    show_occupied_rooms = db.Column(
         db.Boolean,
         default=False,
         nullable=False
