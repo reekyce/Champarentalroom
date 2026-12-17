@@ -2,7 +2,8 @@
 from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
 
-from app.models import Operator
+from extensions import db
+from app.models import Operator, Room
 
 
 public_bp = Blueprint(
@@ -13,16 +14,16 @@ public_bp = Blueprint(
 
 
 # =====================================================
-# PUBLIC OPERATOR DIRECTORY
-# SEARCH + LOCATION FILTER + PAGINATION
+# GET PUBLIC BUSINESSES
+# SEARCH + PAGINATION
 # =====================================================
 
 @public_bp.get("/operators")
 def get_public_operators():
 
     search = request.args.get("search", "").strip()
-    location = request.args.get("location", "").strip()
 
+    # Validate pagination
     try:
         page = int(request.args.get("page", 1))
         per_page = int(request.args.get("per_page", 10))
@@ -44,37 +45,32 @@ def get_public_operators():
             "message": "per_page must be between 1 and 100."
         }), 400
 
-    # Only approved operators with active source accounts
+    # Base query: approved and active businesses only
     query = Operator.query.filter_by(
+        directory_enabled=True,
         directory_status="approved",
         source_status="active"
     )
 
-    # Search operator name, business name, and location
+    # Search businesses
     if search:
         search_term = f"%{search}%"
 
         query = query.filter(
             or_(
-                Operator.operator_name.ilike(search_term),
                 Operator.business_name.ilike(search_term),
+                Operator.operator_name.ilike(search_term),
                 Operator.business_location.ilike(search_term)
             )
         )
 
-    # Filter by business location
-    if location:
-        query = query.filter(
-            Operator.business_location.ilike(f"%{location}%")
-        )
-
+    # Count matching businesses
     total = query.count()
 
-    total_pages = (total + per_page - 1) // per_page
-
+    # Apply pagination
     operators = (
         query
-        .order_by(Operator.created_at.desc())
+        .order_by(Operator.id.desc())
         .offset((page - 1) * per_page)
         .limit(per_page)
         .all()
@@ -85,16 +81,29 @@ def get_public_operators():
     for operator in operators:
         operator_data.append({
             "id": operator.id,
-            "operator_name": operator.operator_name,
+            "source_operator_id": operator.source_operator_id,
+
+            # Public business information
             "business_name": operator.business_name,
+            "operator_name": operator.operator_name,
             "business_location": operator.business_location,
             "public_description": operator.public_description,
             "profile_image_url": operator.profile_image_url,
 
-            # Respect operator contact privacy
-            "contact_visible": operator.contact_visible,
-            "phone": operator.phone if operator.contact_visible else None,
-            "email": operator.email if operator.contact_visible else None
+            # Contact information respects privacy settings
+            "phone": (
+                operator.phone
+                if operator.phone_visible else None
+            ),
+            "email": (
+                operator.email
+                if operator.email_visible else None
+            ),
+
+            # Public directory settings
+            "directory_status": operator.directory_status,
+            "show_available_rooms": operator.show_available_rooms,
+            "show_occupied_rooms": operator.show_occupied_rooms
         })
 
     return jsonify({
@@ -103,21 +112,26 @@ def get_public_operators():
             "total": total,
             "page": page,
             "per_page": per_page,
-            "total_pages": total_pages
+            "total_pages": (
+                (total + per_page - 1) // per_page
+            )
         },
         "operators": operator_data
     }), 200
 
 
 # =====================================================
-# PUBLIC OPERATOR DETAILS
+# GET PUBLIC ROOMS FOR ONE BUSINESS
+# STATUS VISIBILITY FILTER
 # =====================================================
 
-@public_bp.get("/operators/<int:operator_id>")
-def get_public_operator_details(operator_id):
+@public_bp.get("/operators/<string:source_operator_id>/rooms")
+def get_public_operator_rooms(source_operator_id):
 
+    # Find approved and active business
     operator = Operator.query.filter_by(
-        id=operator_id,
+        source_operator_id=source_operator_id,
+        directory_enabled=True,
         directory_status="approved",
         source_status="active"
     ).first()
@@ -125,22 +139,55 @@ def get_public_operator_details(operator_id):
     if not operator:
         return jsonify({
             "status": "error",
-            "message": "Operator not found."
+            "message": "Business not found or not publicly available."
         }), 404
+
+    # Find rooms belonging to this source operator
+    query = Room.query.filter_by(
+        source_operator_id=source_operator_id
+    )
+
+    # Apply room visibility settings
+    allowed_statuses = []
+
+    if operator.show_available_rooms:
+        allowed_statuses.append("Available")
+
+    if operator.show_occupied_rooms:
+        allowed_statuses.append("Occupied")
+
+    # Maintenance and other statuses are never public
+    if not allowed_statuses:
+        rooms = []
+    else:
+        rooms = (
+            query
+            .filter(Room.status.in_(allowed_statuses))
+            .order_by(
+                Room.floor.asc(),
+                Room.room_number.asc()
+            )
+            .all()
+        )
+
+    room_data = []
+
+    for room in rooms:
+        room_data.append({
+            "id": room.id,
+            "source_room_id": room.source_room_id,
+            "room_number": room.room_number,
+            "room_name": room.room_name,
+            "floor": room.floor,
+            "monthly_rent": float(room.monthly_rent),
+            "capacity": room.capacity,
+            "description": room.description,
+            "status": room.status
+        })
 
     return jsonify({
         "status": "success",
-        "operator": {
-            "id": operator.id,
-            "operator_name": operator.operator_name,
-            "business_name": operator.business_name,
-            "business_location": operator.business_location,
-            "public_description": operator.public_description,
-            "profile_image_url": operator.profile_image_url,
-
-            # Respect operator contact privacy
-            "contact_visible": operator.contact_visible,
-            "phone": operator.phone if operator.contact_visible else None,
-            "email": operator.email if operator.contact_visible else None
-        }
+        "source_operator_id": source_operator_id,
+        "total": len(room_data),
+        "rooms": room_data
     }), 200
