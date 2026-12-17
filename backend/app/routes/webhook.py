@@ -657,9 +657,38 @@ def receive_champaroom_webhook():
             "message": str(error)
         }), 400
 
+    
     except IntegrityError:
 
         db.session.rollback()
+
+        # Check whether another concurrent request
+        # successfully processed this exact event.
+        existing_event = WebhookEvent.query.filter_by(
+            event_id=event_id
+        ).first()
+
+        if existing_event:
+
+            same_payload = hmac.compare_digest(
+                existing_event.payload_hash,
+                payload_hash
+            )
+
+            if not same_payload:
+                return jsonify({
+                    "status": "error",
+                    "message": (
+                        "Event ID already exists with a different payload."
+                    )
+                }), 409
+
+            if existing_event.status == "processed":
+                return jsonify({
+                    "status": "success",
+                    "message": "Event already processed.",
+                    "duplicate": True
+                }), 200
 
         current_app.logger.exception(
             "Database conflict processing Champaroom webhook."
@@ -671,6 +700,7 @@ def receive_champaroom_webhook():
                 "Database conflict while processing webhook."
             )
         }), 409
+
 
     except Exception:
 

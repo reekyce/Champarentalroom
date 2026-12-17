@@ -1,14 +1,26 @@
 
 from datetime import datetime, timezone
 
+from sqlalchemy import CheckConstraint
 from werkzeug.security import generate_password_hash, check_password_hash
+
 from extensions import db
 
 
 class Admin(db.Model):
     __tablename__ = "admins"
 
-    id = db.Column(db.Integer, primary_key=True)
+    __table_args__ = (
+        CheckConstraint(
+            "role IN ('admin')",
+            name="check_admin_role"
+        ),
+    )
+
+    id = db.Column(
+        db.Integer,
+        primary_key=True
+    )
 
     username = db.Column(
         db.String(80),

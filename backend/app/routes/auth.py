@@ -1,4 +1,3 @@
-
 from datetime import datetime, timezone
 
 from flask import Blueprint, request, jsonify
@@ -12,12 +11,28 @@ from flask_jwt_extended import (
 from extensions import db
 from app.models import Admin, RevokedToken
 
-auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 
+auth_bp = Blueprint(
+    "auth",
+    __name__,
+    url_prefix="/api/auth"
+)
+
+
+# =====================================================
+# ADMIN LOGIN
+# =====================================================
 
 @auth_bp.post("/login")
 def login():
-    data = request.get_json(silent=True) or {}
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({
+            "status": "error",
+            "message": "Invalid request data."
+        }), 400
 
     username = data.get("username", "")
     password = data.get("password", "")
@@ -36,7 +51,9 @@ def login():
             "message": "Username and password are required."
         }), 400
 
-    admin = Admin.query.filter_by(username=username).first()
+    admin = Admin.query.filter_by(
+        username=username
+    ).first()
 
     if not admin or not admin.check_password(password):
         return jsonify({
@@ -50,13 +67,30 @@ def login():
             "message": "This account is inactive."
         }), 403
 
-    admin.last_login_at = datetime.now(timezone.utc)
-    db.session.commit()
+    if admin.role != "admin":
+        return jsonify({
+            "status": "error",
+            "message": "Admin access required."
+        }), 403
 
-    access_token = create_access_token(
-        identity=str(admin.id),
-        additional_claims={"role": admin.role}
-    )
+    try:
+        admin.last_login_at = datetime.now(timezone.utc)
+        db.session.commit()
+
+        access_token = create_access_token(
+            identity=str(admin.id),
+            additional_claims={
+                "role": admin.role
+            }
+        )
+
+    except Exception:
+        db.session.rollback()
+
+        return jsonify({
+            "status": "error",
+            "message": "Unable to complete login."
+        }), 500
 
     return jsonify({
         "status": "success",
@@ -71,17 +105,35 @@ def login():
     }), 200
 
 
+# =====================================================
+# GET CURRENT ADMIN
+# =====================================================
+
 @auth_bp.get("/me")
 @jwt_required()
 def me():
-    admin_id = get_jwt_identity()
-    admin = db.session.get(Admin, int(admin_id))
+
+    try:
+        admin_id = int(get_jwt_identity())
+    except (TypeError, ValueError):
+        return jsonify({
+            "status": "error",
+            "message": "Invalid admin identity."
+        }), 401
+
+    admin = db.session.get(Admin, admin_id)
 
     if not admin or not admin.is_active:
         return jsonify({
             "status": "error",
             "message": "Admin account not found or inactive."
-        }), 404
+        }), 403
+
+    if admin.role != "admin":
+        return jsonify({
+            "status": "error",
+            "message": "Admin access required."
+        }), 403
 
     return jsonify({
         "status": "success",
@@ -94,15 +146,29 @@ def me():
     }), 200
 
 
+# =====================================================
+# ADMIN LOGOUT
+# =====================================================
+
 @auth_bp.post("/logout")
 @jwt_required()
 def logout():
-    token_data = get_jwt()
-    jti = token_data["jti"]
 
-    existing_token = RevokedToken.query.filter_by(jti=jti).first()
+    token_data = get_jwt()
+    jti = token_data.get("jti")
+
+    if not jti:
+        return jsonify({
+            "status": "error",
+            "message": "Invalid token information."
+        }), 400
+
+    existing_token = RevokedToken.query.filter_by(
+        jti=jti
+    ).first()
 
     if not existing_token:
+
         revoked_token = RevokedToken(
             jti=jti,
             expires_at=datetime.fromtimestamp(
@@ -111,8 +177,17 @@ def logout():
             )
         )
 
-        db.session.add(revoked_token)
-        db.session.commit()
+        try:
+            db.session.add(revoked_token)
+            db.session.commit()
+
+        except Exception:
+            db.session.rollback()
+
+            return jsonify({
+                "status": "error",
+                "message": "Unable to complete logout."
+            }), 500
 
     return jsonify({
         "status": "success",
