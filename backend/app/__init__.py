@@ -91,6 +91,19 @@ def create_app():
             "status": "error",
             "message": "Request body is too large. Maximum allowed size is 5 MB."
         }), 413
+        
+    @app.get("/api/debug/routes")
+    def debug_routes():
+        return jsonify({
+            "routes": [
+                {
+                    "rule": str(rule),
+                    "endpoint": rule.endpoint,
+                    "methods": sorted(rule.methods)
+                }
+                for rule in app.url_map.iter_rules()
+            ]
+        }), 200
 
     return app
 
